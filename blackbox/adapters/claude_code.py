@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from typing import Any
+from typing import Any, Iterable
 
 from blackbox.adapters._linking import link_results_to_calls
 from blackbox.adapters.base import Trace
@@ -136,6 +136,17 @@ def sniff(path: str) -> bool:
 
 
 def parse(path: str) -> Trace:
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        return parse_lines(fh, source=path)
+
+
+def parse_lines(lines: Iterable[str], source: str) -> Trace:
+    """Parse transcript rows from any iterable of lines.
+
+    :func:`parse` reads a whole file through this. The live guard reads only
+    the tail of a long session through it, because a hook that has to parse
+    fifty megabytes before every tool call would be a hook nobody keeps.
+    """
     events: list[Event] = []
     # A row that carried tool results is represented by synthetic event uids
     # (``<uuid>:tr0``), so a later row whose parentUuid names that row would
@@ -148,159 +159,158 @@ def parse(path: str) -> Trace:
     git_branch = None
     versions: set[str] = set()
 
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for lineno, line in enumerate(fh, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                skipped += 1
-                continue
-            if not isinstance(row, dict):
-                skipped += 1
-                continue
+    for lineno, line in enumerate(lines, start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            skipped += 1
+            continue
+        if not isinstance(row, dict):
+            skipped += 1
+            continue
 
-            session_id = session_id or row.get("sessionId")
-            cwd = cwd or row.get("cwd")
-            git_branch = git_branch or row.get("gitBranch")
-            if isinstance(row.get("version"), str):
-                versions.add(row["version"])
+        session_id = session_id or row.get("sessionId")
+        cwd = cwd or row.get("cwd")
+        git_branch = git_branch or row.get("gitBranch")
+        if isinstance(row.get("version"), str):
+            versions.add(row["version"])
 
-            raw_type = str(row.get("type") or "unknown")
-            uid = row.get("uuid") or f"line{lineno}"
-            parent = row.get("parentUuid")
-            ts = parse_ts(row.get("timestamp"))
-            sidechain = bool(row.get("isSidechain"))
-            message = row.get("message") if isinstance(row.get("message"), dict) else {}
-            model = message.get("model")
-            content = message.get("content")
+        raw_type = str(row.get("type") or "unknown")
+        uid = row.get("uuid") or f"line{lineno}"
+        parent = row.get("parentUuid")
+        ts = parse_ts(row.get("timestamp"))
+        sidechain = bool(row.get("isSidechain"))
+        message = row.get("message") if isinstance(row.get("message"), dict) else {}
+        model = message.get("model")
+        content = message.get("content")
 
-            tool_result_payload = row.get("toolUseResult")
-            interrupted = bool(
-                isinstance(tool_result_payload, dict) and tool_result_payload.get("interrupted")
-            )
+        tool_result_payload = row.get("toolUseResult")
+        interrupted = bool(
+            isinstance(tool_result_payload, dict) and tool_result_payload.get("interrupted")
+        )
 
-            if raw_type == "assistant":
-                events.append(
-                    Event(
-                        uid=uid,
-                        seq=seq,
-                        kind=ASSISTANT_MESSAGE,
-                        parent_uid=parent,
-                        ts=ts,
-                        is_sidechain=sidechain,
-                        model=model,
-                        usage=_usage(message.get("usage")),
-                        text=_message_text(content),
-                        raw_type=raw_type,
-                        source_line=lineno,
-                    )
-                )
-                seq += 1
-
-                representative.setdefault(uid, uid)
-
-                if isinstance(content, list):
-                    for idx, block in enumerate(content):
-                        if not isinstance(block, dict) or block.get("type") != "tool_use":
-                            continue
-                        tool_input = block.get("input")
-                        events.append(
-                            Event(
-                                uid=f"{uid}:tc{idx}",
-                                seq=seq,
-                                kind=TOOL_CALL,
-                                parent_uid=uid,
-                                ts=ts,
-                                is_sidechain=sidechain,
-                                model=model,
-                                tool_name=block.get("name"),
-                                tool_use_id=block.get("id"),
-                                tool_input=tool_input if isinstance(tool_input, dict) else {},
-                                raw_type="tool_use",
-                                source_line=lineno,
-                            )
-                        )
-                        seq += 1
-                continue
-
-            if raw_type == "user":
-                results = [
-                    b
-                    for b in (content if isinstance(content, list) else [])
-                    if isinstance(b, dict) and b.get("type") == "tool_result"
-                ]
-                if results:
-                    representative.setdefault(uid, f"{uid}:tr0")
-                    for idx, block in enumerate(results):
-                        is_error = block.get("is_error")
-                        output = _result_text(block.get("content"))
-                        flags: tuple[str, ...] = ("interrupted",) if interrupted else ()
-                        # A human refusing a tool call is not a tool failure.
-                        # Left unflagged it pollutes the failure count and
-                        # clusters with real errors.
-                        if is_error and is_declined(output):
-                            flags = flags + ("declined",)
-                        events.append(
-                            Event(
-                                uid=f"{uid}:tr{idx}",
-                                seq=seq,
-                                kind=TOOL_RESULT,
-                                parent_uid=parent,
-                                ts=ts,
-                                is_sidechain=sidechain,
-                                tool_use_id=block.get("tool_use_id"),
-                                tool_ok=(not bool(is_error)) if is_error is not None else None,
-                                tool_output=output,
-                                flags=flags,
-                                raw_type="tool_result",
-                                source_line=lineno,
-                            )
-                        )
-                        seq += 1
-                    continue
-
-                events.append(
-                    Event(
-                        uid=uid,
-                        seq=seq,
-                        kind=USER_MESSAGE,
-                        parent_uid=parent,
-                        ts=ts,
-                        is_sidechain=sidechain,
-                        text=_message_text(content),
-                        raw_type=raw_type,
-                        source_line=lineno,
-                    )
-                )
-                seq += 1
-                representative.setdefault(uid, uid)
-                continue
-
-            representative.setdefault(uid, uid)
+        if raw_type == "assistant":
             events.append(
                 Event(
                     uid=uid,
                     seq=seq,
-                    kind=META,
+                    kind=ASSISTANT_MESSAGE,
                     parent_uid=parent,
                     ts=ts,
                     is_sidechain=sidechain,
-                    text=str(row.get("content") or "")[:2000],
+                    model=model,
+                    usage=_usage(message.get("usage")),
+                    text=_message_text(content),
                     raw_type=raw_type,
                     source_line=lineno,
                 )
             )
             seq += 1
 
+            representative.setdefault(uid, uid)
+
+            if isinstance(content, list):
+                for idx, block in enumerate(content):
+                    if not isinstance(block, dict) or block.get("type") != "tool_use":
+                        continue
+                    tool_input = block.get("input")
+                    events.append(
+                        Event(
+                            uid=f"{uid}:tc{idx}",
+                            seq=seq,
+                            kind=TOOL_CALL,
+                            parent_uid=uid,
+                            ts=ts,
+                            is_sidechain=sidechain,
+                            model=model,
+                            tool_name=block.get("name"),
+                            tool_use_id=block.get("id"),
+                            tool_input=tool_input if isinstance(tool_input, dict) else {},
+                            raw_type="tool_use",
+                            source_line=lineno,
+                        )
+                    )
+                    seq += 1
+            continue
+
+        if raw_type == "user":
+            results = [
+                b
+                for b in (content if isinstance(content, list) else [])
+                if isinstance(b, dict) and b.get("type") == "tool_result"
+            ]
+            if results:
+                representative.setdefault(uid, f"{uid}:tr0")
+                for idx, block in enumerate(results):
+                    is_error = block.get("is_error")
+                    output = _result_text(block.get("content"))
+                    flags: tuple[str, ...] = ("interrupted",) if interrupted else ()
+                    # A human refusing a tool call is not a tool failure.
+                    # Left unflagged it pollutes the failure count and
+                    # clusters with real errors.
+                    if is_error and is_declined(output):
+                        flags = flags + ("declined",)
+                    events.append(
+                        Event(
+                            uid=f"{uid}:tr{idx}",
+                            seq=seq,
+                            kind=TOOL_RESULT,
+                            parent_uid=parent,
+                            ts=ts,
+                            is_sidechain=sidechain,
+                            tool_use_id=block.get("tool_use_id"),
+                            tool_ok=(not bool(is_error)) if is_error is not None else None,
+                            tool_output=output,
+                            flags=flags,
+                            raw_type="tool_result",
+                            source_line=lineno,
+                        )
+                    )
+                    seq += 1
+                continue
+
+            events.append(
+                Event(
+                    uid=uid,
+                    seq=seq,
+                    kind=USER_MESSAGE,
+                    parent_uid=parent,
+                    ts=ts,
+                    is_sidechain=sidechain,
+                    text=_message_text(content),
+                    raw_type=raw_type,
+                    source_line=lineno,
+                )
+            )
+            seq += 1
+            representative.setdefault(uid, uid)
+            continue
+
+        representative.setdefault(uid, uid)
+        events.append(
+            Event(
+                uid=uid,
+                seq=seq,
+                kind=META,
+                parent_uid=parent,
+                ts=ts,
+                is_sidechain=sidechain,
+                text=str(row.get("content") or "")[:2000],
+                raw_type=raw_type,
+                source_line=lineno,
+            )
+        )
+        seq += 1
+
     events = _resolve_parents(events, representative)
     events = link_results_to_calls(events)
 
     return Trace(
         events=events,
-        source=path,
+        source=source,
         adapter=NAME,
         skipped_lines=skipped,
         meta={
