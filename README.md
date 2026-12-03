@@ -299,6 +299,84 @@ Ships with `py.typed`, so your type checker sees the annotations.
 
 ---
 
+## Stop it while it happens
+
+Everything above reads a run after it ends. That finds the waste; it does not
+save any of it. `blackbox guard` runs the same two detectors that find most of
+the waste, `retry_loop` and `thrash`, as a Claude Code hook, on every tool call
+while the agent is working:
+
+```bash
+blackbox guard install                 # .claude/settings.json, for this project
+blackbox guard install --scope local   # .claude/settings.local.json, just you
+blackbox guard install --dry-run       # show the change, write nothing
+blackbox guard uninstall
+```
+
+Nothing is written until you run `install`, and it leaves every other setting
+and hook in the file alone. Before a call (`PreToolUse`) the guard can deny it;
+after a call (`PostToolUse`) it can tell the agent what it is repeating. It
+reads the transcript Claude Code already writes, makes no model call, opens no
+socket, and answers in well under a second (about 0.2s on an 8 MB session).
+
+Want to know what it would have done before installing it? Replay any finished
+run through it:
+
+```bash
+blackbox guard replay tests/fixtures/guard_demo.jsonl
+```
+
+```
+AGENT BLACK BOX   guard replay of guard_demo.jsonl
+  28 tool calls · $1.57 run cost · warns at medium, blocks at high
+
+  line 12    warn   retry_loop 3rd identical call  Bash: pytest tests/test_dates.py -x   $0.11 so far
+  line 14    warn   retry_loop 4th identical call  Bash: pytest tests/test_dates.py -x   $0.17 so far
+  line 16    BLOCK  retry_loop 5th identical call  Bash: pytest tests/test_dates.py -x   $0.22 so far
+  line 18    warn   retry_loop 5th identical call  Bash: pytest tests/test_dates.py -x   $0.22 so far
+  line 34    warn   thrash     5th write in 14 calls  Edit: /repo/src/dates.py   $0.22 so far
+  ...
+  line 46    BLOCK  thrash     8th write in 20 calls  Edit: /repo/src/dates.py   $0.39 so far
+
+  what the agent would have read instead of running that call:
+
+    [agent-blackbox guard] Blocked. This would be the 5th identical call in
+    the last 5 tool calls, with nothing written in between: Bash: pytest
+    tests/test_dates.py -x. The earlier ones cost about $0.22. Identical input
+    will give the same result. Read the last output, change something, or try
+    a different approach before running it again. (If you make this call again
+    unchanged, it will be allowed.)
+
+  2 block(s), 8 warning(s)
+```
+
+Point it at your own sessions (`blackbox ls` lists them) to see where it would
+have spoken. It does not claim a saving: what the agent would have done
+instead is unknown, so the replay reports what the guard stood in front of.
+
+**Defaults, and why.** The guard uses the detectors' own severity scale. It
+warns at medium and blocks at high, so a retry is mentioned on the 3rd
+identical call and stopped on the 5th, and a file is mentioned on its 5th write
+in a burst and stopped on its 8th. Change either with `--warn-at` and
+`--block-at` (`high`, `medium`, `low`, `never`); `--block-at never` makes it
+advisory only. The detector thresholds take the same flags as the report.
+
+Three rules keep it out of the way of ordinary work. Each is a case where a
+naive guard would be wrong, and a guard that is wrong gets uninstalled:
+
+| rule | because |
+|---|---|
+| an edit to any file resets a retry streak | run tests, edit, run tests again is the loop working, not a retry |
+| a streak is blocked once; the same call straight after goes through, with a warning | the agent has been told, and a guard that can trap an agent is worse than none |
+| a call it cannot place is allowed | a subagent call not yet in the transcript cannot be put on the right branch |
+
+It fails open: a malformed event, a missing transcript or any error means the
+hook prints nothing and the call proceeds. `BLACKBOX_GUARD=off` turns it off
+for one session. On long sessions it reads only the last few thousand rows of
+the transcript, which holds any streak these windows can see.
+
+---
+
 ## Two agents, one model
 
 `blackbox/adapters/` is the only place that knows a vendor's log format. An
@@ -440,6 +518,10 @@ defeated itself:
   the downstream context those turns created.
 * **Blind-edit detection is per-trace.** A file read in an earlier session
   looks unread here.
+* **The guard is Claude Code only.** Codex runs can be replayed through it,
+  but only Claude Code has the hook it installs into. It judges streaks from
+  the transcript, which Claude Code writes asynchronously, so a call made in
+  the last moment may not be counted yet.
 * **A resumed session may reference rows in another file.** Those parents are
   reported as orphan events rather than silently dropped.
 
@@ -456,6 +538,7 @@ python tests/fixtures/make_fixture.py   # regenerate the synthetic trace
 ```bash
 python tests/fixtures/make_codex_fixture.py   # and the Codex one
 python tests/fixtures/make_labelled_fixture.py   # and the labelled-turns one
+python -m tests.fixtures.make_guard_fixture   # and the run the guard demo replays
 ```
 
 The fixtures are hand-written rather than copied from real sessions: every

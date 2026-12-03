@@ -6,6 +6,8 @@
     blackbox ls                             # recent sessions, newest first
     blackbox scan                           # every local run, aggregated
     blackbox diff before.jsonl after.jsonl  # did that change help?
+    blackbox guard install                  # stop loops while the agent runs
+    blackbox guard replay run.jsonl         # what the guard would have done
     blackbox run.jsonl --html report.html   # self-contained page
     blackbox run.jsonl --db run.duckdb      # queryable event store
     blackbox run.jsonl --verify             # prove the findings replay exactly
@@ -174,6 +176,13 @@ def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw[:1] == ["bench"]:
         return _bench(raw[1:])
+    if raw and raw[0] == "guard":
+        # The guard has its own subcommands and flags; keep it out of the
+        # report's positional grammar.
+        from blackbox import guard_cli
+
+        return guard_cli.main(raw[1:])
+
     parser = build_parser()
     args = parser.parse_args(argv)
 
