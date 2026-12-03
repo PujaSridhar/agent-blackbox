@@ -1,0 +1,62 @@
+name: release
+
+# Publishes to PyPI when a version tag (v0.3.0, v0.3.1, ...) is pushed.
+# Uses PyPI trusted publishing: PyPI trusts this workflow by name, so no
+# API token is stored in the repository or anywhere else.
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    name: build and check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tag matches the package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          module=$(python -c "import re; print(re.search(r'__version__ = \"(.+?)\"', open('blackbox/__init__.py').read()).group(1))")
+          echo "tag=$tag pyproject=$version module=$module"
+          test "$tag" = "$version" && test "$tag" = "$module"
+
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+
+      - name: Install the wheel and run it
+        run: |
+          pip install dist/*.whl
+          blackbox --version
+          blackbox tests/fixtures/codex.jsonl --quiet --verify
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/agent-blackbox-cli
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

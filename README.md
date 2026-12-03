@@ -2,14 +2,14 @@
 
 [![tests](https://github.com/PujaSridhar/agent-blackbox/actions/workflows/ci.yml/badge.svg)](https://github.com/PujaSridhar/agent-blackbox/actions/workflows/ci.yml)
 [![python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)](https://github.com/PujaSridhar/agent-blackbox)
-[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-green)](https://github.com/PujaSridhar/agent-blackbox/blob/main/LICENSE)
 
 **Drop in one agent trace file. Get structured analytics out. No SDK, no vendor, no model calls.**
 
 Checked against 5,763 agent runs whose waste a published study had labelled:
 82% of the turns it flags were waste by the study's own judge (89.5% for retry
 loops), from tool calls alone, in under six seconds.
-[How that was measured.](#scored-against-waste-someone-else-labelled)
+[How that was measured.](https://github.com/PujaSridhar/agent-blackbox#scored-against-waste-someone-else-labelled)
 
 Everyone is shipping agents. Almost nobody can say what their agent actually
 did, what it cost, or where it went wrong — not after the fact, not cheaply,
@@ -186,18 +186,19 @@ from events group by 1;
 Nothing to clone, nothing to configure:
 
 ```bash
-uvx --from git+https://github.com/PujaSridhar/agent-blackbox blackbox scan
+uvx --from agent-blackbox-cli blackbox scan
 ```
 
 ```bash
-pipx run --spec git+https://github.com/PujaSridhar/agent-blackbox blackbox scan
+pipx run --spec agent-blackbox-cli blackbox scan
 ```
 
 It reads the transcripts already on your machine, offline, and prints what
 your agents have been doing. Or install it properly:
 
 ```bash
-pip install git+https://github.com/PujaSridhar/agent-blackbox
+pip install agent-blackbox-cli   # installs the `blackbox` command
+pip install git+https://github.com/PujaSridhar/agent-blackbox   # or the latest from main
 ```
 
 Nobody remembers a session UUID, so you never have to type one:
@@ -281,8 +282,8 @@ replay.
 The HTML report is one file with no scripts and no network requests — it
 renders from a USB stick in five years. A rendered example, built from the
 synthetic fixture so every path in it is `/repo/...`, is checked in at
-[`docs/example-report.html`](docs/example-report.html) (and
-[the Codex one](docs/example-report-codex.html)). Reports from real sessions
+[`docs/example-report.html`](https://github.com/PujaSridhar/agent-blackbox/blob/main/docs/example-report.html) (and
+[the Codex one](https://github.com/PujaSridhar/agent-blackbox/blob/main/docs/example-report-codex.html)). Reports from real sessions
 stay out of git, because they embed the file paths of whatever produced them.
 
 ### As a library
