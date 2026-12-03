@@ -26,3 +26,16 @@ def analysis(fixture_path):
     from blackbox.analysis import analyze
 
     return analyze(fixture_path)
+
+
+GUARD_FIXTURE = ROOT / "tests" / "fixtures" / "guard_demo.jsonl"
+
+
+@pytest.fixture(scope="session")
+def guard_fixture_path() -> str:
+    """The run the guard demo replays, regenerated if missing."""
+    if not GUARD_FIXTURE.exists():
+        from tests.fixtures import make_guard_fixture
+
+        make_guard_fixture.write(str(GUARD_FIXTURE))
+    return str(GUARD_FIXTURE)

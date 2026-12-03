@@ -39,6 +39,9 @@ jobs:
       - name: Replay is byte-identical (Codex trace)
         run: blackbox tests/fixtures/codex.jsonl --quiet --verify
 
+      - name: Guard replays the demo run
+        run: blackbox guard replay tests/fixtures/guard_demo.jsonl
+
       - name: Reports render
         run: |
           blackbox tests/fixtures/synthetic.jsonl --quiet --html /tmp/report.html --json /tmp/payload.json
