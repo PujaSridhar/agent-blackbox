@@ -6,6 +6,11 @@
 
 **Drop in one agent trace file. Get structured analytics out. No SDK, no vendor, no model calls.**
 
+Checked against 5,763 agent runs whose waste a published study had labelled:
+82% of the turns it flags were waste by the study's own judge (89.5% for retry
+loops), from tool calls alone, in under six seconds.
+[How that was measured.](#scored-against-waste-someone-else-labelled)
+
 Everyone is shipping agents. Almost nobody can say what their agent actually
 did, what it cost, or where it went wrong — not after the fact, not cheaply,
 and not in a form anyone else can check.
@@ -444,10 +449,46 @@ turns Agent Black Box flags, how many did the judge also call waste, and how
 much of the judge's waste do the flags reach?
 
 <!-- bench:start -->
-_Results pending: the labelled data is gated on Hugging Face, so the numbers
-are not in this README yet. Run the commands below and this block fills itself
-in._
+On 5,763 labelled trajectories (85,877 judged turns), Agent Black Box flagged 1,741 turns as wasted work in 5.47 seconds, with no model calls. 82.0% of them were also marked as waste by the paper's judge (against 65.4% of all turns, 1.25x the rate for a turn picked at random). They reached 9.0% of the turns labelled duplicate-fetch and 4.6% of those labelled detour.
+
+| detector | settings | turns flagged | also judged waste | lift | duplicate-fetch found | detour found | restated found | padding found |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| retry_loop | shipped | 1,027 | 89.5% | 1.37x | 8.1% | 3.5% | 0.1% | 0.2% |
+| thrash | shipped | 155 | 61.3% | 0.94x | 0.0% | 0.2% | 0.0% | 0.2% |
+| error_cluster | shipped | 722 | 79.4% | 1.21x | 2.1% | 1.6% | 0.5% | 0.8% |
+| contradiction | shipped | 595 | 53.8% | 0.82x | 1.3% | 0.7% | 0.5% | 0.5% |
+| waste detectors (combined) | shipped | 1,741 | 82.0% | 1.25x | 9.0% | 4.6% | 0.6% | 1.1% |
+| retry_loop | retry at 2 repeats | 1,566 | 80.5% | 1.23x | 12.9% | 4.2% | 0.5% | 0.7% |
+| waste detectors (combined) | retry at 2 repeats | 2,254 | 77.4% | 1.18x | 13.5% | 5.3% | 1.0% | 1.5% |
+
+Judged turns: 85,877. Turns with any labelled waste: 56,171 (65.4%). Labelled turns per kind: duplicate-fetch 2,761, detour 19,309, restated 20,201, padding 38,379, unread 548.
+
+| benchmark | trajectories | turns flagged | also judged waste | detour found |
+|---|---:|---:|---:|---:|
+| claw_eval | 902 | 116 | 98.3% | 4.5% |
+| mcp_atlas | 1,402 | 142 | 99.3% | 1.6% |
+| swe_bench | 2,107 | 1,441 | 79.4% | 6.0% |
+| tau2-airline | 450 | 17 | 100.0% | 3.7% |
+| tau2-retail | 902 | 25 | 44.0% | 1.6% |
+
+Model calls: 0. Wall time: 5.47 s on one CPU core. Results digest: `8a9fd8b10ecbf494`.
 <!-- bench:end -->
+
+What the numbers say:
+
+* **A flag is worth looking at.** Four in five flagged turns were waste by the
+  judge's reading, against two in three for any turn. `retry_loop` is the
+  strongest: 89.5% of its flags, 1.37x random.
+* **Two detectors do not earn their place on this data.** `thrash` and
+  `contradiction` score at or below random here, so on runs like these their
+  findings are leads to read, not waste to count. (`contradiction` was never
+  part of the waste total.)
+* **It finds a small share of the waste.** 9% of the duplicate fetches and 5%
+  of the detours. Most labelled waste is prose (`padding` and `restated` are
+  nearly three quarters of the labels), which a detector that reads tool calls cannot see.
+  This is a precise tool, not a complete one.
+* **Small slices swing.** `tau2-retail` rests on 25 flagged turns and
+  `tau2-airline` on 17.
 
 How a finding becomes a flagged turn: for `retry_loop`, every repeat after the
 first call (the first was a reasonable thing to do); for `thrash`, every write
@@ -472,12 +513,10 @@ What this benchmark can and cannot say:
   `duplicate-fetch`; the shipped `retry_loop` waits for two. The table shows
   both settings rather than retuning the tool to the test.
 
-Reproduce it (the data is CC BY 4.0, but you have to accept its access
-conditions on Hugging Face first, signed in, and the authors approve requests):
+Reproduce it (the data is CC BY 4.0 and downloads without signing in):
 
 ```bash
-pip install -U huggingface_hub
-hf auth login                      # your own token
+pip install -e . huggingface_hub
 hf download huiminz3/How_Do_AI_Agents_Waste_Your_Money \
     --repo-type dataset --local-dir waste-data
 blackbox bench waste-data/data --json bench.json --update-readme README.md
