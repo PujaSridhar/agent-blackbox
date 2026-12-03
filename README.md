@@ -420,13 +420,85 @@ Without them the tokens are still counted and the total is marked a floor.
 
 ---
 
+## Scored against waste someone else labelled
+
+A tool that says "this was wasted" should be checked against someone who
+looked without it. *How Do AI Agents Waste Your Money?* (Zeng, Lu, Cai et al.,
+2026, [arXiv 2611.07238](https://arxiv.org/abs/2611.07238)) released 5,763
+agent trajectories from six models, several harnesses and four benchmarks
+(τ²-bench, SWE-bench Verified, Claw-Eval, MCP-Atlas), with every deletable span
+of output marked by an LLM judge that read the whole run and named the kind of
+waste:
+
+| label | meaning | can a model-free detector see it? |
+|---|---|---|
+| `duplicate-fetch` | a tool call fetching what the agent already had | yes: `retry_loop` |
+| `detour` | work that looked reasonable but the task did not need | partly: `thrash`, `error_cluster`, `retry_loop` |
+| `restated` | prose repeating what is already in context | no: it is in the prose, not the calls |
+| `padding` | preambles, sign-offs, narration | no |
+
+`blackbox bench` runs the detectors over those trajectories exactly as they run
+on a Claude Code or Codex trace (a third adapter, `labelled-turns`, reads the
+format; the detectors never see the labels), then asks two questions: of the
+turns Agent Black Box flags, how many did the judge also call waste, and how
+much of the judge's waste do the flags reach?
+
+<!-- bench:start -->
+_Results pending: the labelled data is gated on Hugging Face, so the numbers
+are not in this README yet. Run the commands below and this block fills itself
+in._
+<!-- bench:end -->
+
+How a finding becomes a flagged turn: for `retry_loop`, every repeat after the
+first call (the first was a reasonable thing to do); for `thrash`, every write
+after the first in a burst; for `error_cluster`, every failed call. Repeats the
+tool already calls polling or bookkeeping are not claimed as waste, so they are
+not counted. The combined row is the same three detectors the cost report
+already treats as waste. "Lift" compares precision with the share of all judged
+turns that carry any waste, which is what flagging turns at random would score.
+
+What this benchmark can and cannot say:
+
+* **The judge is a model, not ground truth.** A flagged turn the judge did not
+  mark counts against precision here, though the judge may be the one that is
+  wrong. The paper validates its labels by intervention, not by human agreement.
+* **Prose waste is out of reach by design.** `restated` and `padding` live in
+  what the agent wrote, not what it called. They are reported so the gap is
+  visible, not to be claimed.
+* **Two detectors cannot fire on this data.** It has no timestamps (`stall`)
+  and no input-token counts (`context_bloat`), so neither is scored, and no
+  dollar figure is reported.
+* **One threshold differs.** The dataset counts a single repeat as
+  `duplicate-fetch`; the shipped `retry_loop` waits for two. The table shows
+  both settings rather than retuning the tool to the test.
+
+Reproduce it (the data is CC BY 4.0, but you have to accept its access
+conditions on Hugging Face first, signed in, and the authors approve requests):
+
+```bash
+pip install -U huggingface_hub
+hf auth login                      # your own token
+hf download huiminz3/How_Do_AI_Agents_Waste_Your_Money \
+    --repo-type dataset --local-dir waste-data
+blackbox bench waste-data/data --json bench.json --update-readme README.md
+```
+
+The scores and their digest are identical on every run; only the wall time
+changes. Data: Zeng et al., *How Do AI Agents Waste Your Money?*, CC BY 4.0.
+None of it is committed here; the tests run on a hand-written file in the same
+format (`tests/fixtures/make_labelled_fixture.py`).
+
+---
+
 ## Limitations
 
 Stated plainly, because a tool that overclaims about trustworthiness has
 defeated itself:
 
-* **Two adapters.** Claude Code and OpenAI Codex CLI. A third would test the
-  model further; two is enough to show it is not one vendor's shape.
+* **Two agent adapters.** Claude Code and OpenAI Codex CLI. A third,
+  `labelled-turns`, reads a research dataset's format for the benchmark; it
+  has no timestamps or input tokens, so stalls, context bloat and dollars are
+  not available on it.
 * **Only Anthropic rates ship.** Other vendors' models are reported as
   unpriced unless you supply rates with `--prices`.
 * **Shell reads are matched loosely.** A file read with `cat` or `sed` is
@@ -465,6 +537,7 @@ python tests/fixtures/make_fixture.py   # regenerate the synthetic trace
 
 ```bash
 python tests/fixtures/make_codex_fixture.py   # and the Codex one
+python tests/fixtures/make_labelled_fixture.py   # and the labelled-turns one
 python -m tests.fixtures.make_guard_fixture   # and the run the guard demo replays
 ```
 

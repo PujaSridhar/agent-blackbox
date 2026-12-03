@@ -39,6 +39,12 @@ jobs:
       - name: Replay is byte-identical (Codex trace)
         run: blackbox tests/fixtures/codex.jsonl --quiet --verify
 
+      - name: Benchmark runs and is deterministic (hand-made labelled sample)
+        run: |
+          blackbox bench tests/fixtures/labelled_turns.jsonl --json /tmp/b1.json > /dev/null
+          blackbox bench tests/fixtures/labelled_turns.jsonl --json /tmp/b2.json > /dev/null
+          python -c "import json; a=json.load(open('/tmp/b1.json'))['digest']; b=json.load(open('/tmp/b2.json'))['digest']; assert a == b, (a, b)"
+
       - name: Guard replays the demo run
         run: blackbox guard replay tests/fixtures/guard_demo.jsonl
 

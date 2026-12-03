@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from blackbox.adapters import claude_code, codex
+from blackbox.adapters import claude_code, codex, labelled_turns
 from blackbox.adapters.base import Trace
 
-ADAPTERS = (claude_code, codex)
+ADAPTERS = (claude_code, codex, labelled_turns)
 
 
 class NoAdapterError(RuntimeError):

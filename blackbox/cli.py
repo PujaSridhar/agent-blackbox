@@ -12,6 +12,7 @@
     blackbox run.jsonl --db run.duckdb      # queryable event store
     blackbox run.jsonl --verify             # prove the findings replay exactly
     blackbox --replay run.duckdb            # re-derive from a stored run
+    blackbox bench data/                    # score detectors against labelled waste
 """
 
 from __future__ import annotations
@@ -116,8 +117,65 @@ def _max_findings(raw: str) -> int | None:
         raise SystemExit(f"--max-findings expects a number or 'all', got {raw!r}")
 
 
+def _bench(argv: list[str]) -> int:
+    """``blackbox bench``: score the detectors against labelled waste."""
+    from blackbox import bench
+
+    parser = argparse.ArgumentParser(
+        prog="blackbox bench",
+        description=(
+            "Score the detectors against the labelled trajectories released with "
+            "'How Do AI Agents Waste Your Money?' (arXiv 2611.07238). No model calls."
+        ),
+    )
+    parser.add_argument("paths", nargs="+", help=".jsonl files or folders of them")
+    parser.add_argument("--json", metavar="PATH", help="write the full results here")
+    parser.add_argument("--markdown", metavar="PATH", help="write the README section here")
+    parser.add_argument(
+        "--update-readme",
+        metavar="README",
+        help="replace the README's benchmark block with the new results",
+    )
+    parser.add_argument("--limit", type=int, default=None, help="stop after N trajectories")
+    args = parser.parse_args(argv)
+
+    files = bench.jsonl_files(args.paths)
+    if not files:
+        print("error: no .jsonl files found under " + ", ".join(args.paths), file=sys.stderr)
+        return 1
+    results = bench.run(files, limit=args.limit)
+    if results["totals"]["trajectories"] == 0:
+        print("error: no labelled trajectories in those files", file=sys.stderr)
+        return 1
+    section = bench.markdown(results)
+    print(section)
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fh:
+            json.dump(results, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        print(f"wrote results  {args.json}")
+    if args.markdown:
+        with open(args.markdown, "w", encoding="utf-8") as fh:
+            fh.write(section)
+        print(f"wrote section  {args.markdown}")
+    if args.update_readme:
+        with open(args.update_readme, "r", encoding="utf-8") as fh:
+            readme = fh.read()
+        try:
+            updated = bench.update_readme(readme, section)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        with open(args.update_readme, "w", encoding="utf-8") as fh:
+            fh.write(updated)
+        print(f"updated        {args.update_readme}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] == ["bench"]:
+        return _bench(raw[1:])
     if raw and raw[0] == "guard":
         # The guard has its own subcommands and flags; keep it out of the
         # report's positional grammar.
