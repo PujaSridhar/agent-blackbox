@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-blackbox"
-version = "0.2.0"
+name = "agent-blackbox-cli"
+version = "0.3.0"
 description = "Structured analytics for a single agent run, from the trace file it already writes. No SDK, no vendor, no model calls."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Puja Sridhar" }]
 keywords = [
     "agents",
@@ -23,7 +24,6 @@ keywords = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -43,6 +43,7 @@ dev = ["pytest>=8"]
 Homepage = "https://github.com/PujaSridhar/agent-blackbox"
 Repository = "https://github.com/PujaSridhar/agent-blackbox"
 Issues = "https://github.com/PujaSridhar/agent-blackbox/issues"
+Changelog = "https://github.com/PujaSridhar/agent-blackbox/releases"
 
 [project.scripts]
 blackbox = "blackbox.cli:main"
