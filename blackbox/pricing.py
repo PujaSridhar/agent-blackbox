@@ -18,16 +18,11 @@ The two vendors bill caching differently, so the entries differ in shape:
 
 One thing this table cannot express: OpenAI prices a prompt over 272K input
 tokens at roughly twice the short-context rate, and a rate here is a single
-number per model. Long-context OpenAI turns are therefore priced low.
-
-The OpenAI side is deliberately narrow. It lists only the flagship models
-whose input, cached-input *and* output rates were read off that page on
-2026-12-07; `-pro` tiers publish no cached-input rate and are left out for
-that reason. Every other OpenAI model, the Codex and GPT-5 families
-included, is absent on purpose and reports as unpriced -- the run shows a
-cost floor and names the model it could not price. That is the honest answer
-for a rate nobody has verified here, and it is not a claim that the vendor
-publishes no rate. To cost one of them, add an entry or pass `--prices`.
+number per model. Long-context OpenAI turns are therefore priced low. Only
+models whose input, cached-input *and* output rates are all published are
+listed at all -- the `-pro` models publish no cached-input rate, so they are
+left out and report as unpriced rather than being filled in from a vendor
+convention that may not apply.
 
 Two cache tiers are priced separately because they are billed separately:
 
@@ -121,10 +116,26 @@ PRICES: dict[str, Price] = {
     # published "cached input"; the write rates equal input because OpenAI
     # does not charge for a cache write. Source as of 2026-12-07:
     # https://developers.openai.com/api/docs/pricing
+    "gpt-5.3-codex": _openai(input=1.75, cached=0.175, output=14.00),
     "gpt-6.2-astra": _openai(input=8.00, cached=0.40, output=40.00),
     "gpt-6.2-sol": _openai(input=2.00, cached=0.10, output=10.00),
     "gpt-6.1-sol": _openai(input=2.00, cached=0.10, output=10.00),
+    "gpt-6.1-terra": _openai(input=1.00, cached=0.05, output=5.00),
     "gpt-6-astra": _openai(input=10.00, cached=1.00, output=50.00),
+    "gpt-6-sol": _openai(input=2.00, cached=0.20, output=10.00),
+    "gpt-6-luna": _openai(input=0.10, cached=0.01, output=0.50),
+    "gpt-5.6-sol": _openai(input=5.00, cached=0.50, output=30.00),
+    "gpt-5.6-terra": _openai(input=2.00, cached=0.20, output=12.00),
+    "gpt-5.6-luna": _openai(input=0.20, cached=0.02, output=1.20),
+    "gpt-5.5": _openai(input=5.00, cached=0.50, output=30.00),
+    "gpt-5.4": _openai(input=2.50, cached=0.25, output=15.00),
+    "gpt-5.4-mini": _openai(input=0.75, cached=0.075, output=4.50),
+    "gpt-5.4-nano": _openai(input=0.20, cached=0.02, output=1.25),
+    "gpt-5.2": _openai(input=1.75, cached=0.175, output=14.00),
+    "gpt-5.1": _openai(input=1.25, cached=0.125, output=10.00),
+    "gpt-5": _openai(input=1.25, cached=0.125, output=10.00),
+    "gpt-5-mini": _openai(input=0.25, cached=0.025, output=2.00),
+    "gpt-5-nano": _openai(input=0.05, cached=0.005, output=0.40),
 }
 
 # Rows the harness writes for its own bookkeeping. They carry no model call,

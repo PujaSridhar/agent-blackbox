@@ -418,7 +418,7 @@ blackbox run.jsonl --prices rates.json
 ```
 
 ```json
-{ "gpt-5.4": { "input": 1.25, "output": 10.0, "cache_read": 0.125 } }
+{ "gpt-5.4-pro": { "input": 30.0, "output": 180.0, "cache_read": 3.0 } }
 ```
 
 *(Illustrative values — put your own in.)* Supplied rates are stored with the
@@ -540,7 +540,9 @@ defeated itself:
   `labelled-turns`, reads a research dataset's format for the benchmark; it
   has no timestamps or input tokens, so stalls, context bloat and dollars are
   not available on it.
-* **Only Anthropic rates ship.** Other vendors' models are reported as
+* **Two vendors' rates ship.** Anthropic's models and twenty of OpenAI's.
+  Anything else -- another vendor, a model released since, or an OpenAI
+  `-pro` tier, which publishes no cached-input rate -- is reported as
   unpriced unless you supply rates with `--prices`.
 * **Shell reads are matched loosely.** A file read with `cat` or `sed` is
   matched to an edit by trailing path components, because one is usually
@@ -553,8 +555,15 @@ defeated itself:
 * **Stall timings are upper bounds.** The gap between a call and its result
   includes any wait for approval. The report says so where it reports one.
 * **Prices are a table, not an API.** Rates in `blackbox/pricing.py` were
-  verified on 2026-11-10. Tokens on a model missing from the table are counted
-  and reported as unpriced, and the total is marked a floor.
+  verified by hand -- Anthropic's on 2026-11-10, OpenAI's on 2026-12-07 --
+  and the report prints the earlier of the two, because a figure is only as
+  fresh as the oldest number behind it. Tokens on a model missing from the
+  table are counted and reported as unpriced, and the total is marked a
+  floor.
+* **OpenAI long-context turns are priced low.** OpenAI bills a prompt over
+  272K input tokens at roughly twice its short-context rate, and the table
+  holds one rate per model: the short-context one. A run that routinely
+  exceeds that window costs more than this reports.
 * **Waste attribution is a floor.** It counts the turns behind a finding, not
   the downstream context those turns created.
 * **Blind-edit detection is per-trace.** A file read in an earlier session

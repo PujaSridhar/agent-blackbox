@@ -47,7 +47,7 @@ dev = ["pytest>=8", "duckdb>=1.0"]
 Homepage = "https://github.com/PujaSridhar/agent-blackbox"
 Repository = "https://github.com/PujaSridhar/agent-blackbox"
 Issues = "https://github.com/PujaSridhar/agent-blackbox/issues"
-Changelog = "https://github.com/PujaSridhar/agent-blackbox/releases"
+Changelog = "https://github.com/PujaSridhar/agent-blackbox/blob/main/CHANGELOG.md"
 
 [project.scripts]
 blackbox = "blackbox.cli:main"

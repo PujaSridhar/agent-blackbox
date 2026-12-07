@@ -74,41 +74,62 @@ def _codex_on(model: str, tmp_path) -> str:
     return str(path)
 
 
-def test_a_codex_run_on_a_priced_model_is_costed(tmp_path):
+def test_a_codex_run_is_priced_rather_than_reported_as_zero():
     """The regression this guards: Codex was a first-class adapter whose runs
-    all reported $0.00, because the price table only held Anthropic models.
-    An OpenAI model that is in the table must now cost something."""
+    all reported $0.00, because the price table only held Anthropic models."""
     from blackbox import analyze
 
-    run = analyze(_codex_on("gpt-6.1-sol", tmp_path))
+    run = analyze("tests/fixtures/codex.jsonl")
     assert run.cost.total_usd > 0
+    assert run.cost.is_complete
     assert run.cost.unpriced_models == []
     assert run.cost.unpriced_tokens == 0
 
 
-def test_a_codex_run_on_an_unpriced_model_names_it_instead_of_guessing():
-    """The shipped fixture runs on a model this table does not carry. The
-    honest report is a floor plus the model it could not price -- never a
-    bare $0.00, and never a rate inferred from a sibling model."""
+def test_a_codex_run_on_an_unpriced_model_names_it_instead_of_guessing(tmp_path):
+    """A model the table leaves out on purpose -- here a `-pro` tier, which
+    publishes no cached-input rate. The honest report is a floor plus the
+    model it could not price, never a bare $0.00 and never a rate inferred
+    from a sibling model that does ship."""
     from blackbox import analyze
 
-    run = analyze("tests/fixtures/codex.jsonl")
+    run = analyze(_codex_on("gpt-5.4-pro", tmp_path))
     assert not run.cost.is_complete
-    assert run.cost.unpriced_models == ["gpt-5.4"]
+    assert run.cost.unpriced_models == ["gpt-5.4-pro"]
     assert run.cost.unpriced_tokens > 0
 
 
 def test_openai_rates_match_the_published_table():
-    """Spot checks against developers.openai.com/api/docs/pricing, Standard
-    tier, short context, as read on 2026-12-07."""
+    """Every shipped OpenAI rate, against developers.openai.com/api/docs/
+    pricing, Standard tier, short context, as read on 2026-12-07. The whole
+    table rather than a sample, because a rate nobody pinned is a rate that
+    can drift from the page it claims to come from."""
     from blackbox import pricing
 
     cases = {
         "gpt-6.2-astra": (8.00, 0.40, 40.00),
         "gpt-6.2-sol": (2.00, 0.10, 10.00),
         "gpt-6.1-sol": (2.00, 0.10, 10.00),
+        "gpt-6.1-terra": (1.00, 0.05, 5.00),
         "gpt-6-astra": (10.00, 1.00, 50.00),
+        "gpt-6-sol": (2.00, 0.20, 10.00),
+        "gpt-6-luna": (0.10, 0.01, 0.50),
+        "gpt-5.6-sol": (5.00, 0.50, 30.00),
+        "gpt-5.6-terra": (2.00, 0.20, 12.00),
+        "gpt-5.6-luna": (0.20, 0.02, 1.20),
+        "gpt-5.5": (5.00, 0.50, 30.00),
+        "gpt-5.4": (2.50, 0.25, 15.00),
+        "gpt-5.4-mini": (0.75, 0.075, 4.50),
+        "gpt-5.4-nano": (0.20, 0.02, 1.25),
+        "gpt-5.3-codex": (1.75, 0.175, 14.00),
+        "gpt-5.2": (1.75, 0.175, 14.00),
+        "gpt-5.1": (1.25, 0.125, 10.00),
+        "gpt-5": (1.25, 0.125, 10.00),
+        "gpt-5-mini": (0.25, 0.025, 2.00),
+        "gpt-5-nano": (0.05, 0.005, 0.40),
     }
+    # Every shipped OpenAI rate is pinned here, so adding one without a
+    # verified number -- or quietly editing one -- fails rather than passes.
     assert set(cases) == {m for m in pricing.PRICES if m.startswith("gpt")}
     for model, (inp, cached, output) in cases.items():
         price = pricing.lookup(model)
@@ -149,20 +170,6 @@ def test_models_without_a_published_cache_rate_stay_unpriced():
     for model in ["gpt-5-pro", "gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-pro"]:
         assert pricing.lookup(model) is None, model
 
-
-def test_openai_models_outside_the_verified_set_report_as_unpriced():
-    """Only the four flagship rates re-read on 2026-12-07 ship. The rest are
-    absent on purpose, so a run on one of them is reported as unpriced
-    rather than costed from a number this table never verified."""
-    from blackbox import pricing
-
-    for model in [
-        "gpt-5.3-codex", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
-        "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
-        "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2",
-        "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
-    ]:
-        assert pricing.lookup(model) is None, model
 
 
 

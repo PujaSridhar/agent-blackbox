@@ -126,10 +126,10 @@ def test_cli_diff_across_formats(fixture_path, capsys, tmp_path):
     assert main(["diff", fixture_path, str(codex)]) == 0
     out = capsys.readouterr().out
     assert "cost" in out
-    # The Codex fixture runs on a model the table does not carry, so the
-    # comparison says half of it could not be costed rather than quietly
-    # reporting a drop to zero.
-    assert "no price available" in out
+    # Both vendors are priced now, so the comparison is a real one rather
+    # than a note that half of it could not be costed.
+    assert "no price available" not in out
+    assert "$" in out
 
 
 def test_cli_diff_needs_two_sides(fixture_path, capsys):
