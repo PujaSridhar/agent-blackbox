@@ -31,7 +31,7 @@ from blackbox.graph import Branch, Graph
 from blackbox.pricing import PRICING_AS_OF, Price
 from blackbox.replay import replay  # noqa: F401  (shadows the module of the same name)
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "__version__",

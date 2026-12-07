@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-blackbox-cli"
-version = "0.3.0"
+version = "0.3.1"
 description = "Structured analytics for a single agent run, from the trace file it already writes. No SDK, no vendor, no model calls."
 readme = "README.md"
 requires-python = ">=3.10"
