@@ -35,8 +35,15 @@ jobs:
 
       - name: Install the wheel and run it
         run: |
-          pip install dist/*.whl
+          wheel=$(ls dist/*.whl)
+          pip install "$wheel"
           blackbox --version
+          # The core report must work with no optional extras installed.
+          blackbox tests/fixtures/codex.jsonl --quiet --json /tmp/payload.json
+          # --verify writes the event store, so it needs the [store] extra.
+          # Installed from the built wheel, which also proves the extra name
+          # resolves from the package's own metadata.
+          pip install "${wheel}[store]"
           blackbox tests/fixtures/codex.jsonl --quiet --verify
 
       - uses: actions/upload-artifact@v4

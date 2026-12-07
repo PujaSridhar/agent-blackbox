@@ -3,7 +3,7 @@
 This file starts at 0.3.1. For 0.3.0 and earlier, see the
 [tags](https://github.com/PujaSridhar/agent-blackbox/tags).
 
-## 0.3.1 — unreleased
+## 0.3.1 — 2026-12-07
 
 ### Costs
 
