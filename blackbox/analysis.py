@@ -128,6 +128,21 @@ class Analysis:
     # spend would launder an estimate into a hard number.
     WASTE_DETECTORS = ("retry_loop", "thrash", "error_cluster")
 
+    def counts_as_waste(self, finding: Finding) -> bool:
+        """Whether this finding's cost is counted in ``wasted()``.
+
+        Not every finding is waste. A stall is wall-clock, not money thrown
+        away, and a repeat the tool invites by design is bookkeeping. Both are
+        still worth reporting, so they carry a cost for context and are left
+        out of the total. One predicate, so the report and the total cannot
+        disagree about which is which.
+        """
+        if finding.detector not in self.WASTE_DETECTORS:
+            return False
+        if finding.detector == "retry_loop" and finding.metrics.get("kind") == "expected_repeat":
+            return False
+        return True
+
     def _issuing_turn(self, uid: str) -> Event | None:
         """Walk from a piece of evidence to the model turn that paid for it."""
         node = self.graph.by_uid.get(uid)
@@ -174,9 +189,7 @@ class Analysis:
         turns: set[str] = set()
         per_detector: dict[str, set[str]] = {}
         for finding in self.findings:
-            if finding.detector not in self.WASTE_DETECTORS:
-                continue
-            if finding.detector == "retry_loop" and finding.metrics.get("kind") == "expected_repeat":
+            if not self.counts_as_waste(finding):
                 continue
             behind = self._turns_behind(finding)
             turns |= behind

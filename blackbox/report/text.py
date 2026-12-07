@@ -133,10 +133,19 @@ def render(analysis: Analysis, max_findings: int | None = 25) -> str:
     if not analysis.findings:
         add("  nothing tripped a detector.")
     shown = analysis.findings if max_findings is None else analysis.findings[:max_findings]
+    context_priced = False
     for f in shown:
         branch = "" if f.branch == "main" else f"  [{f.branch}]"
         usd = analysis.finding_usd(f)
-        price = f"  ${_usd(usd)}" if usd > 0 else ""
+        price = ""
+        if usd > 0:
+            # A bare figure in this column reads as money wasted. Mark the
+            # ones that are not, rather than hiding a number that is useful.
+            if analysis.counts_as_waste(f):
+                price = f"  ${_usd(usd)}"
+            else:
+                price = f"  ${_usd(usd)}*"
+                context_priced = True
         add(f"  [{_BADGE.get(f.severity, '?')}] {f.detector:<14} {f.title}{branch}{price}")
         add(f"         {f.detail}")
         for ev_uid in f.evidence[:2]:
@@ -146,6 +155,9 @@ def render(analysis: Analysis, max_findings: int | None = 25) -> str:
     remaining = len(analysis.findings) - len(shown)
     if remaining > 0:
         add(f"  ... {remaining} more (use --max-findings all)")
+    if context_priced:
+        add("")
+        add("  * cost of the turns involved, not counted as wasted work")
     add("")
     add(f"  payload digest {analysis.digest()[:16]}  ·  detectors ran with no model calls")
     add("")

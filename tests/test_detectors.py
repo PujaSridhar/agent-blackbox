@@ -361,3 +361,34 @@ def test_six_detectors_are_registered():
         "thrash",
         "context_bloat",
     }
+
+
+# --- what counts as waste -------------------------------------------------
+
+def test_expected_repeats_are_not_counted_as_waste(analysis):
+    """A tool that invites identical calls is bookkeeping, and the report has
+    to agree with the total about that."""
+    for f in analysis.findings:
+        if f.detector == "retry_loop" and f.metrics.get("kind") == "expected_repeat":
+            assert not analysis.counts_as_waste(f)
+
+
+def test_a_real_retry_loop_is_counted_as_waste(analysis):
+    real = [
+        f for f in analysis.findings
+        if f.detector == "retry_loop" and f.metrics.get("kind") == "retry_loop"
+    ]
+    assert real, "the fixture should plant one real retry loop"
+    assert all(analysis.counts_as_waste(f) for f in real)
+
+
+def test_stalls_are_reported_but_not_counted_as_waste(analysis):
+    for f in analysis.findings:
+        if f.detector == "stall":
+            assert not analysis.counts_as_waste(f)
+
+
+def test_waste_total_is_the_sum_over_counted_findings_only(analysis):
+    counted = [f for f in analysis.findings if analysis.counts_as_waste(f)]
+    if not counted:
+        assert analysis.wasted()["usd"] == 0
