@@ -197,7 +197,8 @@ It reads the transcripts already on your machine, offline, and prints what
 your agents have been doing. Or install it properly:
 
 ```bash
-pip install agent-blackbox-cli   # installs the `blackbox` command
+pip install agent-blackbox-cli          # installs the `blackbox` command
+pip install 'agent-blackbox-cli[store]'  # adds duckdb, for --db/--verify/--replay
 pip install git+https://github.com/PujaSridhar/agent-blackbox   # or the latest from main
 ```
 

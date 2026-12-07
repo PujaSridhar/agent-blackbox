@@ -34,10 +34,14 @@ classifiers = [
     "Topic :: System :: Monitoring",
     "Typing :: Typed",
 ]
-dependencies = ["duckdb>=1.0"]
+# No required runtime dependencies. The report, the findings and the JSON
+# payload are pure standard library; duckdb is only needed to write or read
+# the event store, which is --db, --verify and --replay.
+dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+store = ["duckdb>=1.0"]
+dev = ["pytest>=8", "duckdb>=1.0"]
 
 [project.urls]
 Homepage = "https://github.com/PujaSridhar/agent-blackbox"

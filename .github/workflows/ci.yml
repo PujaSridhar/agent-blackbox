@@ -67,4 +67,13 @@ jobs:
         run: |
           pip install dist/*.whl
           blackbox --version
+          # The core report must work with no optional extras installed.
+          blackbox tests/fixtures/codex.jsonl --quiet --json payload.json
+          # And asking for the store without it must say so, not traceback.
+          if blackbox tests/fixtures/codex.jsonl --quiet --verify; then
+            echo "expected --verify to fail before the store extra is installed"
+            exit 1
+          fi
+          blackbox tests/fixtures/codex.jsonl --verify 2>&1 | grep -q "pip install"
+          pip install "duckdb>=1.0"
           blackbox tests/fixtures/codex.jsonl --quiet --verify
