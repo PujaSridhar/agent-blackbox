@@ -59,14 +59,43 @@ def test_usage_adds_componentwise():
 
 # --- OpenAI rates, and the vendor difference in how caching is billed ------
 
-def test_a_codex_run_is_priced_rather_than_reported_as_zero():
+def _codex_on(model: str, tmp_path) -> str:
+    """The shipped Codex fixture, re-recorded as a run on ``model``."""
+    import json
+
+    rows = []
+    for line in open("tests/fixtures/codex.jsonl", encoding="utf-8"):
+        row = json.loads(line)
+        if row.get("type") == "turn_context":
+            row["payload"]["model"] = model
+        rows.append(row)
+    path = tmp_path / "codex.jsonl"
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+    return str(path)
+
+
+def test_a_codex_run_on_a_priced_model_is_costed(tmp_path):
     """The regression this guards: Codex was a first-class adapter whose runs
-    all reported $0.00, because the price table only held Anthropic models."""
+    all reported $0.00, because the price table only held Anthropic models.
+    An OpenAI model that is in the table must now cost something."""
+    from blackbox import analyze
+
+    run = analyze(_codex_on("gpt-6.1-sol", tmp_path))
+    assert run.cost.total_usd > 0
+    assert run.cost.unpriced_models == []
+    assert run.cost.unpriced_tokens == 0
+
+
+def test_a_codex_run_on_an_unpriced_model_names_it_instead_of_guessing():
+    """The shipped fixture runs on a model this table does not carry. The
+    honest report is a floor plus the model it could not price -- never a
+    bare $0.00, and never a rate inferred from a sibling model."""
     from blackbox import analyze
 
     run = analyze("tests/fixtures/codex.jsonl")
-    assert run.cost.total_usd > 0
-    assert run.cost.unpriced_tokens == 0
+    assert not run.cost.is_complete
+    assert run.cost.unpriced_models == ["gpt-5.4"]
+    assert run.cost.unpriced_tokens > 0
 
 
 def test_openai_rates_match_the_published_table():
@@ -75,12 +104,12 @@ def test_openai_rates_match_the_published_table():
     from blackbox import pricing
 
     cases = {
-        "gpt-5.3-codex": (1.75, 0.175, 14.00),
-        "gpt-5.4": (2.50, 0.25, 15.00),
-        "gpt-5": (1.25, 0.125, 10.00),
-        "gpt-5-nano": (0.05, 0.005, 0.40),
+        "gpt-6.2-astra": (8.00, 0.40, 40.00),
+        "gpt-6.2-sol": (2.00, 0.10, 10.00),
         "gpt-6.1-sol": (2.00, 0.10, 10.00),
+        "gpt-6-astra": (10.00, 1.00, 50.00),
     }
+    assert set(cases) == {m for m in pricing.PRICES if m.startswith("gpt")}
     for model, (inp, cached, output) in cases.items():
         price = pricing.lookup(model)
         assert price is not None, model
@@ -121,20 +150,38 @@ def test_models_without_a_published_cache_rate_stay_unpriced():
         assert pricing.lookup(model) is None, model
 
 
+def test_openai_models_outside_the_verified_set_report_as_unpriced():
+    """Only the four flagship rates re-read on 2026-12-07 ship. The rest are
+    absent on purpose, so a run on one of them is reported as unpriced
+    rather than costed from a number this table never verified."""
+    from blackbox import pricing
 
-def test_runtime_overrides_do_not_leak_into_the_next_run():
+    for model in [
+        "gpt-5.3-codex", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
+        "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+        "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2",
+        "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+    ]:
+        assert pricing.lookup(model) is None, model
+
+
+
+def test_runtime_overrides_do_not_leak_into_the_next_run(tmp_path):
     """OVERRIDES is module state. Installing it only when non-empty meant one
     analysis with --prices silently repriced every analysis after it in the
-    same process."""
+    same process. Run against a model the table does price, so a leak shows
+    up as real rates being replaced rather than as a zero becoming non-zero."""
     from blackbox import analyze, pricing
 
-    baseline = analyze("tests/fixtures/codex.jsonl").cost.total_usd
+    path = _codex_on("gpt-6.1-sol", tmp_path)
+    baseline = analyze(path).cost.total_usd
+    assert baseline > 0
     nonsense = analyze(
-        "tests/fixtures/codex.jsonl",
-        price_overrides={"gpt-5.4": {"input": 999.0, "output": 999.0}},
+        path,
+        price_overrides={"gpt-6.1-sol": {"input": 999.0, "output": 999.0}},
     ).cost.total_usd
     assert nonsense > baseline
 
-    after = analyze("tests/fixtures/codex.jsonl").cost.total_usd
+    after = analyze(path).cost.total_usd
     assert after == baseline
     assert pricing.OVERRIDES == {}
