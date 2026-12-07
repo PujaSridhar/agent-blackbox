@@ -71,12 +71,22 @@ create table run_meta (key text, value text);
 """
 
 
+class MissingDependency(RuntimeError):
+    """An optional dependency the requested command needs is not installed.
+
+    Its own class so the CLI can turn it into the same one-line ``error:``
+    every other failure prints, instead of a traceback, without catching
+    unrelated RuntimeErrors on the way.
+    """
+
+
 def _connect(path: str):
     try:
         import duckdb
     except ModuleNotFoundError as exc:  # pragma: no cover
-        raise RuntimeError(
-            "duckdb is required for --db. Install it with: pip install duckdb"
+        raise MissingDependency(
+            "the event store needs duckdb, which is an optional extra. "
+            "Install it with: pip install 'agent-blackbox-cli[store]'"
         ) from exc
     return duckdb.connect(path)
 

@@ -43,7 +43,21 @@ def build_parser() -> argparse.ArgumentParser:
             "vendor, no model calls."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=f"adapters: {', '.join(m.NAME for m in ADAPTERS)} · prices as of {PRICING_AS_OF}",
+        epilog=(
+            "commands:\n"
+            "  blackbox                    the latest run for this directory\n"
+            "  blackbox TRACE              one trace file, or a directory of them\n"
+            "  blackbox ls                 recent sessions, newest first\n"
+            "  blackbox scan               every run on this machine, aggregated\n"
+            "  blackbox diff BEFORE AFTER  compare two runs, or two sets of them\n"
+            "  blackbox bench DIR          score the detectors against labelled data\n"
+            "  blackbox guard              live hook: stop retry loops as they happen\n"
+            "\n"
+            "  each of ls, scan, diff, bench and guard takes --help of its own\n"
+            "\n"
+            f"adapters: {', '.join(m.NAME for m in ADAPTERS)}"
+            f" · prices as of {PRICING_AS_OF}"
+        ),
     )
     parser.add_argument(
         "trace",
@@ -173,6 +187,21 @@ def _bench(argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entry point. Turns a missing optional dependency into a one-line error.
+
+    Every other failure in here prints ``error: ...`` and exits 1; without
+    this, asking for a store without duckdb installed printed a traceback.
+    """
+    from blackbox.store import MissingDependency
+
+    try:
+        return _run(argv)
+    except MissingDependency as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw[:1] == ["bench"]:
         return _bench(raw[1:])

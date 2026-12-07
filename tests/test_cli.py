@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 
+import pytest
+
 from blackbox.cli import main
 
 
@@ -245,3 +247,55 @@ def test_verify_works_end_to_end(fixture_path, capsys):
     """The exact path that broke when the public API shadowed the module."""
     assert main([fixture_path, "--quiet", "--verify"]) == 0
     assert "verify OK" in capsys.readouterr().out
+
+
+# --- discoverability and optional dependencies -----------------------------
+
+def test_help_names_every_command(capsys):
+    """The README's headline features were invisible from --help, so someone
+    who ran --help first concluded the README oversold the tool."""
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    out = capsys.readouterr().out
+    for command in ["ls", "scan", "diff", "bench", "guard"]:
+        assert f"blackbox {command}" in out, command
+
+
+def test_guard_is_a_real_subcommand_behind_that_help_line(capsys):
+    with pytest.raises(SystemExit):
+        main(["guard", "--help"])
+    assert "hook" in capsys.readouterr().out
+
+
+def _without_duckdb(monkeypatch):
+    """Make `import duckdb` fail, as it does on a bare install."""
+    import builtins
+
+    real = builtins.__import__
+
+    def fake(name, *args, **kwargs):
+        if name == "duckdb":
+            raise ModuleNotFoundError("No module named 'duckdb'")
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+
+
+def test_the_report_needs_no_duckdb(fixture_path, monkeypatch, capsys):
+    """duckdb is an optional extra, so the core path must not touch it."""
+    _without_duckdb(monkeypatch)
+    assert main([fixture_path]) == 0
+    assert "AGENT BLACK BOX" in capsys.readouterr().out
+
+
+def test_asking_for_the_store_without_duckdb_is_a_clean_error(
+    fixture_path, monkeypatch, capsys
+):
+    """It used to raise through main as a traceback, while every other
+    failure printed one `error:` line and exited 1."""
+    _without_duckdb(monkeypatch)
+    assert main([fixture_path, "--quiet", "--verify"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert "Traceback" not in err
+    assert "pip install" in err

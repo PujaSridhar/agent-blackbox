@@ -325,7 +325,9 @@ def analyze(
     """Parse and analyse a trace file."""
     from blackbox import pricing
 
-    applied = pricing.set_overrides(price_overrides) if price_overrides else {}
+    # Always install, even when empty: OVERRIDES is module state, so skipping
+    # the call here left a previous run's rates in place for the next one.
+    applied = pricing.set_overrides(price_overrides)
     trace = registry.load(path, adapter=adapter)
     return analyze_events(
         trace.events,
