@@ -1,7 +1,28 @@
 """Model pricing, in US dollars per million tokens.
 
-Rates verified against Anthropic's published pricing on 2026-11-10. They are
-data, not logic: when prices move, edit this table and nothing else.
+Rates verified against the vendor's own published pricing: Anthropic's on
+2026-11-10, OpenAI's on 2026-12-07
+(https://developers.openai.com/api/docs/pricing). They are data, not logic:
+when prices move, edit this table and nothing else.
+
+The two vendors bill caching differently, so the entries differ in shape:
+
+* **Anthropic** charges to write to the cache, at more than the input rate,
+  and charges different rates for a 5-minute and a 1-hour entry.
+* **OpenAI** publishes a cached-input rate and no cache-write charge at all;
+  a write is billed as ordinary input. The Codex adapter already records no
+  cache-write tokens for exactly this reason, so OpenAI entries carry
+  explicit cache-write rates equal to their input rate. That is bookkeeping
+  rather than a prediction: it keeps Anthropic's 1.25x/2.0x multipliers from
+  being applied to a vendor that does not charge them.
+
+One thing this table cannot express: OpenAI prices a prompt over 272K input
+tokens at roughly twice the short-context rate, and a rate here is a single
+number per model. Long-context OpenAI turns are therefore priced low. Only
+models whose input, cached-input *and* output rates are all published are
+listed at all -- the `-pro` models publish no cached-input rate, so they are
+left out and report as unpriced rather than being filled in from a vendor
+convention that may not apply.
 
 Two cache tiers are priced separately because they are billed separately:
 
@@ -19,7 +40,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# The report prints one date, and prints the earlier of the two: a rate is
+# only as fresh as the oldest number behind it.
 PRICING_AS_OF = "2026-11-10"
+ANTHROPIC_PRICING_AS_OF = "2026-11-10"
+OPENAI_PRICING_AS_OF = "2026-12-07"
 
 CACHE_READ_MULTIPLIER = 0.1
 CACHE_WRITE_5M_MULTIPLIER = 1.25
@@ -52,6 +77,22 @@ class Price:
         return self.input * CACHE_WRITE_1H_MULTIPLIER
 
 
+def _openai(*, input: float, cached: float, output: float) -> "Price":
+    """An OpenAI entry: published cached-input rate, no cache-write charge.
+
+    Spelled out rather than left to the defaults, which encode Anthropic's
+    billing: a cache write costing more than fresh input is a rule of that
+    vendor, not of this file.
+    """
+    return Price(
+        input=input,
+        output=output,
+        cache_read=cached,
+        cache_write_5m=input,
+        cache_write_1h=input,
+    )
+
+
 # Explicit cache-read rates below are the ones Anthropic publishes directly;
 # every other model falls back to the 0.1x default.
 PRICES: dict[str, Price] = {
@@ -70,6 +111,31 @@ PRICES: dict[str, Price] = {
     "claude-sonnet-4-6": Price(input=3.00, output=15.00),
     "claude-haiku-5-5": Price(input=0.10, output=0.50),
     "claude-haiku-4-5": Price(input=1.00, output=5.00),
+    # --- OpenAI, the models a Codex CLI run can report -------------------
+    # Standard tier, short context (<=272K input). cache_read is OpenAI's
+    # published "cached input"; the write rates equal input because OpenAI
+    # does not charge for a cache write. Source as of 2026-12-07:
+    # https://developers.openai.com/api/docs/pricing
+    "gpt-5.3-codex": _openai(input=1.75, cached=0.175, output=14.00),
+    "gpt-6.2-astra": _openai(input=8.00, cached=0.40, output=40.00),
+    "gpt-6.2-sol": _openai(input=2.00, cached=0.10, output=10.00),
+    "gpt-6.1-sol": _openai(input=2.00, cached=0.10, output=10.00),
+    "gpt-6.1-terra": _openai(input=1.00, cached=0.05, output=5.00),
+    "gpt-6-astra": _openai(input=10.00, cached=1.00, output=50.00),
+    "gpt-6-sol": _openai(input=2.00, cached=0.20, output=10.00),
+    "gpt-6-luna": _openai(input=0.10, cached=0.01, output=0.50),
+    "gpt-5.6-sol": _openai(input=5.00, cached=0.50, output=30.00),
+    "gpt-5.6-terra": _openai(input=2.00, cached=0.20, output=12.00),
+    "gpt-5.6-luna": _openai(input=0.20, cached=0.02, output=1.20),
+    "gpt-5.5": _openai(input=5.00, cached=0.50, output=30.00),
+    "gpt-5.4": _openai(input=2.50, cached=0.25, output=15.00),
+    "gpt-5.4-mini": _openai(input=0.75, cached=0.075, output=4.50),
+    "gpt-5.4-nano": _openai(input=0.20, cached=0.02, output=1.25),
+    "gpt-5.2": _openai(input=1.75, cached=0.175, output=14.00),
+    "gpt-5.1": _openai(input=1.25, cached=0.125, output=10.00),
+    "gpt-5": _openai(input=1.25, cached=0.125, output=10.00),
+    "gpt-5-mini": _openai(input=0.25, cached=0.025, output=2.00),
+    "gpt-5-nano": _openai(input=0.05, cached=0.005, output=0.40),
 }
 
 # Rows the harness writes for its own bookkeeping. They carry no model call,
