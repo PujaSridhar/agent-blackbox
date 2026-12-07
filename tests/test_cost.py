@@ -120,3 +120,21 @@ def test_models_without_a_published_cache_rate_stay_unpriced():
     for model in ["gpt-5-pro", "gpt-5.4-pro", "gpt-5.5-pro", "gpt-5.2-pro"]:
         assert pricing.lookup(model) is None, model
 
+
+
+def test_runtime_overrides_do_not_leak_into_the_next_run():
+    """OVERRIDES is module state. Installing it only when non-empty meant one
+    analysis with --prices silently repriced every analysis after it in the
+    same process."""
+    from blackbox import analyze, pricing
+
+    baseline = analyze("tests/fixtures/codex.jsonl").cost.total_usd
+    nonsense = analyze(
+        "tests/fixtures/codex.jsonl",
+        price_overrides={"gpt-5.4": {"input": 999.0, "output": 999.0}},
+    ).cost.total_usd
+    assert nonsense > baseline
+
+    after = analyze("tests/fixtures/codex.jsonl").cost.total_usd
+    assert after == baseline
+    assert pricing.OVERRIDES == {}
