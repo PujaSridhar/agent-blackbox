@@ -74,12 +74,14 @@ def _session(path: str) -> Session:
     )
 
 
-def recorded_cwd(path: str, max_lines: int = 6) -> str | None:
+def recorded_cwd(path: str, max_lines: int = 40) -> str | None:
     """The working directory a transcript names inside itself, if it does.
 
     Codex records it in a header row instead of encoding it into the path.
     Only the first few lines are read, so this stays cheap enough to run
-    across every transcript on the machine.
+    across every transcript on the machine. The scan stops at the first row
+    that names one, which is usually the third line; the limit is for the
+    minority of transcripts that get there later.
     """
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -180,10 +182,61 @@ def recent_sessions(root: str | None = None, limit: int = 20) -> list[Session]:
     return found[:limit]
 
 
+def _encode_component(component: str) -> str:
+    """How a path component appears once encoded into a directory name."""
+    return re.sub(r"[^A-Za-z0-9]", "-", component)
+
+
+def _resolve_encoded(name: str) -> str | None:
+    """The real path an encoded project directory name came from.
+
+    The encoding is lossy in one direction only: separators, spaces, dots and
+    literal hyphens all become ``-``. Going back, the filesystem is the one
+    thing that can say which was which, so walk the candidates a level at a
+    time and keep the branch that exists. Returns None when nothing on disk
+    matches, which includes every project that has since been moved.
+    """
+    if not name.startswith("-"):
+        return None
+    rest = name[1:]
+    if not rest:
+        return None
+
+    def walk(prefix: str, remainder: str) -> str | None:
+        try:
+            entries = sorted(os.listdir(prefix or "/"))
+        except OSError:
+            return None
+        # A whole component that matches wins over splitting the same text
+        # across two directories, so a real ``untitled folder`` is preferred
+        # to an ``untitled/folder`` that also happens to exist.
+        for entry in entries:
+            if remainder == _encode_component(entry):
+                return f"{prefix}/{entry}"
+        for entry in entries:
+            encoded = _encode_component(entry)
+            if remainder.startswith(f"{encoded}-"):
+                found = walk(f"{prefix}/{entry}", remainder[len(encoded) + 1 :])
+                if found:
+                    return found
+        return None
+
+    return walk("", rest)
+
+
 def decode_project(name: str) -> str:
     """A readable label for an encoded project directory name.
 
-    The encoding is lossy -- a hyphen could have been a slash, a space or a
-    dot -- so this is presentation only and never used to resolve a path.
+    Resolved against the filesystem where possible, because the encoding
+    cannot be inverted on its own: ``-Users-me-agent-blackbox`` is both
+    ``/Users/me/agent-blackbox`` and ``/Users/me/agent/blackbox``, and only
+    the disk knows. When the directory is gone, fall back to the lossy
+    expansion -- presentation only, never used to resolve a path.
     """
-    return name.replace("-", "/").lstrip("/") or name
+    resolved = _resolve_encoded(name)
+    if resolved:
+        return resolved
+    decoded = name.replace("-", "/")
+    if name.startswith("-"):
+        return "/" + decoded.lstrip("/")
+    return decoded or name
